@@ -111,7 +111,16 @@ input::-webkit-slider-thumb{-webkit-appearance:none}
  .word,.given{font-size:12px;letter-spacing:-.3px;word-wrap:break-word}
  .entry{font-size:17px}.filters input,.filters select{padding:10px;font-size:16px}
 }
-a.nav{display:inline-flex;align-items:center;color:inherit;text-decoration:none;cursor:pointer}a.nav:focus{outline:2px solid #2877f5}.simple details{padding:12px 4px;border-bottom:1px solid #d5e6f9}.simple summary{cursor:pointer;font-weight:600}.simple .card{padding-left:12px}.simple strong,.simple details p{display:block;margin:8px 0;color:#142747}.simple .notice{margin:12px 0;padding:12px;border-radius:12px;background:#dcedff;color:#18427a}.simple a{display:block;margin:16px 0;color:#125ad4}</style></head>
+a.nav{display:inline-flex;align-items:center;color:inherit;text-decoration:none;cursor:pointer}a.nav:focus{outline:2px solid #2877f5}.simple details{padding:12px 4px;border-bottom:1px solid #d5e6f9}.simple summary{cursor:pointer;font-weight:600}.simple .card{padding-left:12px}.simple strong,.simple details p{display:block;margin:8px 0;color:#142747}.simple .notice{margin:12px 0;padding:12px;border-radius:12px;background:#dcedff;color:#18427a}.simple a{display:block;margin:16px 0;color:#125ad4}.rating-home{margin:14px auto 0;color:#215293;font-weight:650}
+.rating-rules{margin:6px auto 0;max-width:390px;color:#526889;font-size:13px}
+.rating-rules summary{cursor:pointer;padding:7px}
+.rating-rules p{font-size:13px}
+.rating-result{margin:16px auto 0;padding:12px 8px;max-width:270px;border-radius:16px;background:rgba(255,255,255,.6)}
+.rating-result p,.rating-result span{font-size:13px;color:#526889}
+.rating-result strong{display:block;font-size:25px;margin:2px 0}
+.rating-result span{display:block}
+.round-rating{margin:0 0 8px;font-size:13px}
+</style></head>
 <body>
 <div class="sky" aria-hidden="true"><svg viewBox="0 0 1440 900" preserveAspectRatio="none"><defs>
 <linearGradient id="wave" x1="0" x2=".28" y1="0" y2="1"><stop stop-color="#fff" stop-opacity=".85"/><stop offset=".13" stop-color="#b9ddff" stop-opacity=".5"/><stop offset=".45" stop-color="#71afff" stop-opacity=".45"/><stop offset=".8" stop-color="#e7faff" stop-opacity=".54"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>
@@ -141,8 +150,64 @@ var settings=[10,25,50,100,all.length];var n=10,sec=5,deck,answers,deadline,fram
 try{var v=JSON.parse(localStorage.getItem('udarnik.v1'));if(v&&settings.indexOf(v.n)>=0)n=v.n;if(v&&typeof v.sec==="number"&&v.sec%1===0&&v.sec>=1&&v.sec<=10)sec=v.sec}catch(err){}
 function save(){try{localStorage.setItem('udarnik.v1',JSON.stringify({n:n,sec:sec}))}catch(err){}}
 function page(label,action,html,cls){cls=cls||"";reviewing=false;active=false;stopFrame(frame);clearTimeout(next);nav.removeAttribute('href');nav.setAttribute('role','button');nav.tabIndex=0;nav.onkeydown=function(e){if(e.keyCode===13||e.keyCode===32){e.preventDefault();nav.click()}};nav.innerHTML=label;nav.onclick=action;app.className=cls;app.innerHTML=html;window.scrollTo(0,0)}
+var maxRating = 3000;
+var rankedRound = true;
+
+function validRating(value) {
+ return typeof value === 'number' && value >= 0 && value <= maxRating && value % 1 === 0;
+}
+
+function readLastRound() {
+ try { return JSON.parse(localStorage.getItem('udarnik.last')); }
+ catch (err) { return null; }
+}
+
+function currentRating() {
+ var stored = readLastRound();
+ if (stored && validRating(stored.ratingAfter)) return stored.ratingAfter;
+ return last && validRating(last.ratingAfter) ? last.ratingAfter : 0;
+}
+
+function expectedAccuracy(rating, size, seconds) {
+ var level = rating / maxRating;
+ var difficulty = 0.006 * (seconds - 5) - 0.012 * Math.log(size / 25) / Math.log(219 / 25);
+ return Math.max(0.5, Math.min(0.995, 0.5 + (0.48 + difficulty) * Math.pow(level, 0.85)));
+}
+
+function nextRating(rating, correct, size, seconds) {
+ var sizeWeight = 42 + 38 * Math.log(size / 10) / Math.log(219 / 10);
+ var timeWeight = 1 + (5 - seconds) * 0.035;
+ var delta = sizeWeight * timeWeight * (correct / size - expectedAccuracy(rating, size, seconds));
+ if (delta < 0) delta *= 1 + 1.25 * rating / maxRating;
+ var change = delta < 0 ? -Math.round(-delta) : Math.round(delta);
+ return Math.max(0, Math.min(maxRating, rating + change));
+}
+
+function recordRound() {
+ var correct = answers.filter(Boolean).length;
+ var before = currentRating();
+ last = {
+  words: deck.slice(),
+  picks: picks.slice(),
+  ratingBefore: before,
+  ratingAfter: rankedRound ? nextRating(before, correct, deck.length, sec) : before,
+  rated: rankedRound
+ };
+ try { localStorage.setItem('udarnik.last', JSON.stringify(last)); } catch (err) {}
+}
+
+function ratingResult() {
+ if (!validRating(last.ratingBefore) || !validRating(last.ratingAfter)) return '';
+ var change = last.ratingAfter - last.ratingBefore;
+ var text = change > 0 ? '+' + change : change < 0 ? '−' + Math.abs(change) : '0';
+ var tone = change > 0 ? 'good' : change < 0 ? 'bad' : '';
+ var practice = last.rated === false ? '<p>Тренировка без рейтинга</p>' : '';
+ return '<div class="rating-result"><p>Рейтинг Elo</p><strong class="' + tone + '">' + text +
+  ' Elo</strong><span>' + last.ratingBefore + ' → ' + last.ratingAfter + '</span>' + practice + '</div>';
+}
+
 function home(){
-page(book+'Словарик',dict,badge+("<h1>Ударник <span>с плюсом</span></h1><p>Тренируй ударения в словах из списка ФИПИ</p>\n<section class=\"glass\"><div class=\"label\">"+(icon('M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4'))+"Слов в раунде</div>\n<div class=\"modes\" role=\"group\" aria-label=\"Слов в раунде\">"+(settings.map((function(x,i){return ('<button class="mode" aria-pressed="'+(x===n)+'">'+x+'<small>'+(['слов','слов','слов','Марафон','Мега-марафон'][i])+'</small></button>');})).join(''))+"</div>\n<div class=\"row\"><label for=\"speed\" class=\"label\">"+(icon('M21 14a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 14l3-4M10 1h4m-2 0v4m7 2 2-2'))+"Время на ход</label><output id=\"seconds\" for=\"speed\"></output></div>\n<input id=\"speed\" type=\"range\" min=\"1\" max=\"10\" step=\"1\" value=\""+(sec)+"\"><div class=\"ends\"><span>1 с</span><span>10 с</span></div>\n<button class=\"primary\" id=\"start\">"+(play)+"Начать раунд</button>"+(last?'<button class="link" id="last">Разбор последнего раунда</button>':'')+"</section>"));
+page(book+'Словарик',dict,badge+("<h1>Ударник <span>с плюсом</span></h1><p>Тренируй ударения в словах из списка ФИПИ</p><p class=\"rating-home\">Рейтинг: "+currentRating()+" Elo</p><details class=\"rating-rules\"><summary>Как считается рейтинг</summary><p>Быстрые и длинные раунды сильнее влияют на рейтинг. Чем выше рейтинг, тем выше требуемая точность и тем ощутимее потери. Учитываются завершённые раунды. Повтор ошибок — тренировка. Диапазон от 0 до 3000 Elo.</p></details>\n<section class=\"glass\"><div class=\"label\">"+(icon('M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4'))+"Слов в раунде</div>\n<div class=\"modes\" role=\"group\" aria-label=\"Слов в раунде\">"+(settings.map((function(x,i){return ('<button class="mode" aria-pressed="'+(x===n)+'">'+x+'<small>'+(['слов','слов','слов','Марафон','Мега-марафон'][i])+'</small></button>');})).join(''))+"</div>\n<div class=\"row\"><label for=\"speed\" class=\"label\">"+(icon('M21 14a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 14l3-4M10 1h4m-2 0v4m7 2 2-2'))+"Время на ход</label><output id=\"seconds\" for=\"speed\"></output></div>\n<input id=\"speed\" type=\"range\" min=\"1\" max=\"10\" step=\"1\" value=\""+(sec)+"\"><div class=\"ends\"><span>1 с</span><span>10 с</span></div>\n<button class=\"primary\" id=\"start\">"+(play)+"Начать раунд</button>"+(last?'<button class="link" id="last">Разбор последнего раунда</button>':'')+"</section>"));
 if(last)$('#last').onclick=restore;
 var modes=nodes('.mode');modes.forEach((function(el,i){return (el.onclick=(function(){n=settings[i];modes.forEach((function(x){return (x.setAttribute('aria-pressed',x===el));}));save()}));}));
 var range=$('#speed');function sync(){sec=+range.value;$('#seconds').textContent=sec+' с';if(range.style.setProperty)range.style.setProperty('--pos',(sec-1)*100/9+'%')}
@@ -158,23 +223,23 @@ $('input').oninput=$('select').onchange=show;show()}
 function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var tmp=a[i];a[i]=a[j];a[j]=tmp}return a}
 function choices(w){var base=w.toLowerCase().replace(/ё/g,'е'),wrong=[];for(var i=0;i<w.length;i++)if(/[аеёиоуыэюя]/.test(w[i]))wrong.push(base.slice(0,i)+base[i].toUpperCase()+base.slice(i+1));return shuffle([w].concat(shuffle(wrong).slice(0,2)))}
 function bar(){return '<div class="track" style="--gap:'+(deck.length>100?0:Math.min(5,95/deck.length))+'px">'+deck.map((function(_,i){return ('<i class="'+(answers[i]===undefined?'':answers[i]?'yes':'no')+'"></i>');})).join('')+'</div>'}
-function start(words){deck=words;picks=[];answers=[];page(icon('M5 5l14 14M5 19 19 5')+'Выйти',(function(){if(!active)return;remaining=deadline-clock();if(remaining<=0)return answer(null);stopFrame(frame);pauseGame()}),'<section class="glass center" id="game"></section>');turn()}
+function start(words,practice){rankedRound=!practice;deck=words;picks=[];answers=[];page(icon('M5 5l14 14M5 19 19 5')+'Выйти',(function(){if(!active)return;remaining=deadline-clock();if(remaining<=0)return answer(null);stopFrame(frame);pauseGame()}),'<section class="glass center" id="game"></section>');turn()}
 $('#leave').onclick=(function(){active=false;closePause();home()});$('#resume').onclick=closePause;
 function turn(){
 if(answers.length===deck.length)return finish();
 var w=deck[answers.length],options=choices(w);
-$('#game').innerHTML=bar()+("<div class=\"row\"><span>Слово "+(answers.length+1)+" из "+(deck.length)+"</span><div class=\"time\"><svg viewBox=\"0 0 40 40\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"><circle cx=\"20\" cy=\"20\" r=\"17\" opacity=\".15\"/><circle id=\"arc\" cx=\"20\" cy=\"20\" r=\"17\" stroke-dasharray=\"106.814 106.814\" transform=\"rotate(-90 20 20)\"/><path id=\"hand\" d=\"M20 20V9\" stroke-linecap=\"round\"/></svg><div id=\"digits\"><span id=\"secs\"></span><small id=\"fraction\"></small></div></div></div>\n<h2>Где ударение?</h2><p id=\"hint\">"+(note(w)||'Выбери правильный вариант')+"</p>\n"+(options.map((function(v,i){return ('<button class="option"><span>'+(i+1)+'</span>'+accent(v)+'</button>');})).join(''))+"<div role=\"status\" id=\"msg\"></div>");
+$('#game').innerHTML=(rankedRound?'':'<p class="round-rating">Тренировка без рейтинга</p>')+bar()+("<div class=\"row\"><span>Слово "+(answers.length+1)+" из "+(deck.length)+"</span><div class=\"time\"><svg viewBox=\"0 0 40 40\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"><circle cx=\"20\" cy=\"20\" r=\"17\" opacity=\".15\"/><circle id=\"arc\" cx=\"20\" cy=\"20\" r=\"17\" stroke-dasharray=\"106.814 106.814\" transform=\"rotate(-90 20 20)\"/><path id=\"hand\" d=\"M20 20V9\" stroke-linecap=\"round\"/></svg><div id=\"digits\"><span id=\"secs\"></span><small id=\"fraction\"></small></div></div></div>\n<h2>Где ударение?</h2><p id=\"hint\">"+(note(w)||'Выбери правильный вариант')+"</p>\n"+(options.map((function(v,i){return ('<button class="option"><span>'+(i+1)+'</span>'+accent(v)+'</button>');})).join(''))+"<div role=\"status\" id=\"msg\"></div>");
 nodes('.option').forEach((function(el,i){el.dataset.word=options[i];el.onclick=(function(){return (answer(options[i]));})}));active=true;deadline=clock()+sec*1000;tick()}
 function paint(ms){var t=Math.ceil(Math.max(0,ms)*1000),f=Math.max(0,ms)/(sec*1000);
 $('.time').classList.toggle('red',ms<=2000);var elapsed=1-f;$('#arc').style.strokeDashoffset=-106.814*elapsed;$('#hand').setAttribute('transform','rotate('+360*elapsed+' 20 20)');$('#secs').textContent=Math.floor(t/1e6);$('#fraction').textContent='.'+('000000'+(t%1e6)).slice(-6)}
 function tick(){if(!active||paused)return;var ms=deadline-clock();if(ms<=0)return answer(null);paint(ms);frame=nextFrame(tick)}
 function answer(v){if(!active||paused)return;active=false;stopFrame(frame);var left=deadline-clock();if(left<=0)v=null;paint(left);var w=deck[answers.length],ok=v===w;
 nodes('.option').forEach((function(el){el.disabled=true;if(el.dataset.word===w)el.classList.add('yes');else if(el.dataset.word===v)el.classList.add('no')}));
-picks.push(v);answers.push(ok);$('.track').children[answers.length-1].className=ok?'yes':'no';$('#msg').textContent=ok?'Верно!':(v?'Ошибка. ':'Время вышло. ')+'Верно — '+w;$('#msg').style.color=ok?'#087446':'#b11936';next=setTimeout(turn,ok?550:1350)}
+picks.push(v);answers.push(ok);$('.track').children[answers.length-1].className=ok?'yes':'no';$('#msg').textContent=ok?'Верно!':(v?'Ошибка. ':'Время вышло. ')+'Верно — '+w;$('#msg').style.color=ok?'#087446':'#b11936';if(answers.length===deck.length)recordRound();next=setTimeout(turn,ok?550:1350)}
 document.addEventListener('keydown',(function(e){if(active&&!paused&&!e.repeat&&/^[123]$/.test(e.key)){var btn=nodes('.option')[+e.key-1];if(btn)btn.click()}}));
 var picks=[],last=null,reviewing=false,indices=[],pos=0;
 try{
- var data=JSON.parse(localStorage.getItem('udarnik.last'));
+ var data=readLastRound();
  if(data&&Array.isArray(data.words)&&data.words.length>0&&data.words.length<=all.length&&Array.isArray(data.picks)&&data.words.length===data.picks.length&&data.words.every((function(w,i){return (all.indexOf(w)>=0&&(data.picks[i]===null||typeof data.picks[i]==='string'&&/^[а-яёА-ЯЁ]+$/.test(data.picks[i])&&normal(data.picks[i])===normal(w)));})))last=data;
 }catch(err){}
 function normal(w){return w.toLowerCase().replace(/ё/g,'е')}
@@ -182,13 +247,11 @@ function restore(){
  deck=last.words.slice();picks=last.picks.slice();answers=deck.map((function(w,i){return (w===picks[i]);}));finish()
 }
 function finish(){
- last={words:deck.slice(),picks:picks.slice()};
- try{localStorage.setItem('udarnik.last',JSON.stringify(last))}catch(err){}
  var errors=deck.filter((function(w,i){return (!answers[i]);}));
- page(back+'На главную',home,("<section class=\"glass center\">"+(bar())+"<h2>Раунд завершён</h2>\n <div class=\"score\">"+(deck.length-errors.length)+" из "+(deck.length)+"</div>\n <p>"+(errors.length?'Верных ответов — '+Math.round(100*(1-errors.length/deck.length))+'%':'Все ответы верны!')+"</p>\n <div class=\"reviews\">"+(errors.length?'<button class="nav" id="mistakes">Ошибки ('+errors.length+')</button>':'')+"<button class=\"nav\" id=\"history\">Все ходы ("+(deck.length)+")</button></div>\n <button class=\"primary\" id=\"again\">Сыграть ещё раз</button>\n "+(errors.length?'<button class="link" id="retry">Повторить ошибки ('+errors.length+')</button>':'')+"</section>"));
+ page(back+'На главную',home,("<section class=\"glass center\">"+(bar())+"<h2>Раунд завершён</h2>\n <div class=\"score\">"+(deck.length-errors.length)+" из "+(deck.length)+"</div>\n <p>"+(errors.length?'Верных ответов — '+Math.round(100*(1-errors.length/deck.length))+'%':'Все ответы верны!')+"</p>"+ratingResult()+"\n <div class=\"reviews\">"+(errors.length?'<button class="nav" id="mistakes">Ошибки ('+errors.length+')</button>':'')+"<button class=\"nav\" id=\"history\">Все ходы ("+(deck.length)+")</button></div>\n <button class=\"primary\" id=\"again\">Сыграть ещё раз</button>\n "+(errors.length?'<button class="link" id="retry">Повторить ошибки ('+errors.length+')</button>':'')+"</section>"));
  $('#again').onclick=(function(){return (start(shuffle(all).slice(0,n)));});
  $('#history').onclick=(function(){return (review(false));});
- if(errors.length){$('#mistakes').onclick=(function(){return (review(true));});$('#retry').onclick=(function(){return (start(shuffle(errors)));})}
+ if(errors.length){$('#mistakes').onclick=(function(){return (review(true));});$('#retry').onclick=(function(){return (start(shuffle(errors),true));})}
 }
 function review(only){
  page(back+'К результатам',finish,("<section class=\"glass center review\"><h2>Разбор раунда</h2>\n <div class=\"tabs\"><button id=\"whole\">Все ходы</button><button id=\"miss\">Только ошибки</button></div>\n <div class=\"row\"><button id=\"prev\" class=\"nav\" aria-label=\"Предыдущий ход\">"+(back)+"</button><span id=\"counter\"></span><button id=\"forward\" class=\"nav\" aria-label=\"Следующий ход\">"+(back)+"</button></div>\n <div id=\"detail\" aria-live=\"polite\"></div><div id=\"moves\" aria-label=\"Список ходов\"></div></section>"));
